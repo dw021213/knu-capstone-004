@@ -17,3 +17,11 @@ export function levelFromPercentile(p: number | null): Level | null {
   if (p >= 10) return 2;
   return 1;
 }
+
+export const SAFETY_NAME: Record<Level, string> = {
+  1: '매우 안전',
+  2: '안전',
+  3: '보통',
+  4: '위험',
+  5: '매우 위험',
+};

@@ -4,15 +4,22 @@ export type RoadSource = 'standard_link' | 'ngii_map' | 'none';
 
 export interface CellScore {
   h3: string;
-  /** 교통 모델 백분위 0~100. 도로 자료가 없으면 null(데이터 부족) */
+  /** 위험 방향 백분위 0~100. API는 100−안전점수, snapshot은 교통 모델. 최종 값이 없으면 null */
   percentile: number | null;
   level: Level | null;
   roadSource: RoadSource;
   status: 'ok' | 'no_data';
+  /** 최종 v4 안전점수: 높을수록 안전. snapshot에는 없음 */
+  safetyScore?: number | null;
+  partial?: boolean;
+  trafficLevel?: Level | null;
+  fallLevel?: Level | null;
+  emergencyMinutes?: number | null;
 }
 
 export interface Scores {
   datasetId: string;
+  prediction?: { date?: string; requestedDate?: string; stale: boolean; quality?: string };
   /** 점수 파일 생성 시각(ISO, snapshot 모드만) */
   generatedAt?: string;
   cells: Map<string, CellScore>;

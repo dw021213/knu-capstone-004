@@ -49,7 +49,7 @@ describe.each([
   it('셀이 1개 이상이고 데이터 버전이 있다', async () => {
     const scores = await make().getScores();
     expect(scores.cells.size).toBeGreaterThan(0);
-    expect(scores.datasetId).toBe(FIXTURE_DATASET_ID);
+    expect(scores.datasetId).toBe(mode === 'api' ? 'v4-test' : FIXTURE_DATASET_ID);
   });
 
   it('백분위가 없는 셀은 level null, status no_data', async () => {
@@ -65,7 +65,11 @@ describe.each([
   it('등급은 levelFromPercentile과 같고, 백분위가 있으면 status ok', async () => {
     const { cells } = await make().getScores();
     for (const c of cells.values()) {
-      expect(c.level).toBe(levelFromPercentile(c.percentile));
+      if (mode === 'snapshot') expect(c.level).toBe(levelFromPercentile(c.percentile));
+      else
+        expect(c.level).toBe(
+          gridJson().features.find((f) => f.properties.h3 === c.h3)?.properties.p_combined_gh_level,
+        );
       if (c.percentile !== null) expect(c.status).toBe('ok');
     }
   });
@@ -74,10 +78,14 @@ describe.each([
     const { cells } = await make().getScores();
     expect(cells.size).toBe(FIXTURE_CELLS.length);
     for (const [h3, p, code] of FIXTURE_CELLS) {
-      expect(cells.get(h3)).toEqual({
+      expect(cells.get(h3)).toMatchObject({
         h3,
         percentile: p,
-        level: levelFromPercentile(p),
+        level:
+          mode === 'snapshot'
+            ? levelFromPercentile(p)
+            : gridJson().features.find((f) => f.properties.h3 === h3)?.properties
+                .p_combined_gh_level,
         roadSource: ROAD[code],
         status: p === null ? 'no_data' : 'ok',
       });
@@ -244,7 +252,7 @@ describe('api 구현', () => {
     });
   });
 
-  it('기상 가산이 붙으면 가산 뒤 백분위(risk_percentile)로 칠한다', async () => {
+  it('최종 보정 결과의 서버 등급으로 칠하며 구형 risk_percentile을 무시한다', async () => {
     server.use(http.get(`${API_BASE}/api/grid`, () => HttpResponse.json(gridJsonWithBonus())));
     const { cells } = await makeApi().getScores();
     expect(cells.get(BONUS_CELL)).toMatchObject({
@@ -293,7 +301,7 @@ describe('api 구현', () => {
       http.get(`${SNAPSHOT_BASE}/data/scores.json`, () => new HttpResponse(null, { status: 500 })),
     );
     const scores = await makeApi().getScores();
-    expect(scores.datasetId).toBe('');
+    expect(scores.datasetId).toBe('v4-test');
     expect(scores.cells.size).toBe(FIXTURE_CELLS.length);
     for (const [h3, , code] of FIXTURE_CELLS) {
       expect(scores.cells.get(h3)?.roadSource).toBe(ROAD[code]);
