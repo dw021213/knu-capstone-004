@@ -408,6 +408,7 @@ go run ./cmd/server           # http://localhost:8080 (지도), /api/*
 - 2026-11-23: **v4 등급 → 행안부 안전등급 비율 10/25/30/25/10** (「안전지수 운영 및 활용 지침」 제8조, v4_levels_v3) — 경계 10·35·65·90 백분위, 이름 1 매우 안전 … 5 매우 위험. **안전 점수 `p_*_safety`** = 100 − 참조 분포 백분위(quantiles 101개, `v4_pct()`). grid properties 가 함수 인자 100개 제한에 걸려 v4 필드를 별도 jsonb_build_object 로 합침. 참조 재계산: `analysis/v4_levels_reference.py` → `analysis/v4_levels_config.py` (참조 결과·venv 는 `종프/v4_reference`, `jeju-risk-backend-v4/.venv`).
 - 2026-11-23: **좌표별 현재 날씨 `/api/weather/live`** — yoon-0409 `feat/jeju-map-weather`(8600ffd)의 백엔드 부분만 가져옴(프론트는 그 브랜치에 그대로). 공공데이터포털 초단기실황(+초단기예보 대체), 키 `KMA_SERVICE_KEY` 를 API허브 키와 분리. 화면 표시용, 위험도 계산에는 안 씀. 로그에서 쿼리(좌표) 제외.
 - 2026-12-06: **프론트 수정 없이 v4 반영** — Vercel 프론트는 `/api/grid` 의 `risk_percentile` 만 읽고 10·30·70·90 으로 등급을 매김. 그 필드에 v4 `p_combined_gh` 백분위(`v4_pct`)를 `v4_legacy_scale()`(016, 10/35/65/90 → 10/30/70/90 구간 선형)로 편 값(버림)을 넣어 프론트 등급 = 행안부 `p_combined_gh_level`(로컬 2,249셀 불일치 0). 부분 1,402셀은 null(예전 null 셀과 같음). 예전 값 `risk_percentile_legacy`, 되돌리기 `RISK_PERCENTILE_SOURCE=legacy`. 확인용 지도의 예전 모드는 legacy 값으로 칠함. 한계: v4 예측이 2026-11-04 하루치뿐(stale) → 날짜별로는 결빙 배율만 바뀜.
+- 2026-12-06: **기상 관측 지연 대비** — 프론트가 지금 시각(정시)을 요청하면 AWS 정시 관측이 아직 안 들어와 매시 초반 `no_data`(날씨 미반영)였음. `weatherFor` 가 요청 시각 관측이 없으면 최대 2시간 전까지 거슬러 최신 관측으로 판별, 응답 `weather.observed_at`·`fallback_hours`.
 
 ## ▶ 현재 상태 요약 (2026-10-19, 이어서 작업할 때 여기부터)
 
@@ -420,7 +421,7 @@ go run ./cmd/server           # http://localhost:8080 (지도), /api/*
 - **운영**: https://jeju-risk.duckdns.org — Vultr 서울 vc2-1c-2gb($10/월) 158.247.200.215, root SSH 키(로컬 `~/.ssh/id_ed25519`, passphrase 있음, 키체인)
   - 서버 코드 `/root/knu-capstone-004`, `backend/deploy/docker-compose.prod.yml`(db+server+caddy), `.env` 서버에만
   - 자동 배포: `.github/workflows/backend-deploy.yml` — **main 에 backend/ 머지 시에만**, 서버 `/root/deploy-backend.sh`(origin/main), 시크릿 DEPLOY_SSH_KEY(로컬 `~/.ssh/jeju_deploy_actions`, 서버에서 스크립트만 실행 가능)
-  - ⚠️ 서버는 지금 feat/backend `3251f8f` 상태(2026-11-23 SSH 수동 배포, weather_rules_v5 + v4 행안부 등급 v3·안전 점수·골든아워 + /api/weather/live(.env KMA_SERVICE_KEY, 백업 .env.bak.20261123), risk_v4 2026-11-04 1일분 적재 — 새 날짜는 run_daily.sh → scp → `exec server bin/etl risk-v4`, 컨테이너 안 파일은 chmod 644 필요). **feat/backend→main PR 머지 전에 Run workflow 누르면 main(5b0f6cc)으로 되돌아감** — 되돌아가도 DB 의 도로 주행시간은 남지만 fall 테이블·도로 필드·v4 API 는 사라짐
+  - 서버는 main `82fe77e` 상태(2026-12-06 PR #61 머지 → Actions 자동 배포). feat/backend 전부 main 에 들어감, 이후 Run workflow 해도 안전. risk_v4 는 2026-11-04 1일분 적재(새 날짜는 run_daily.sh → scp → `exec server bin/etl risk-v4`, 컨테이너 안 파일은 chmod 644 필요). /api/grid risk_percentile = v4(RISK_PERCENTILE_SOURCE)
   - 데이터 변경 시: `scripts/db-dump.sh --deploy` → scp → DEPLOY.md 6번. Vultr 크레딧 $250 은 **2026-11-17 만료**
 - **문서**: 프론트용 `docs/FRONTEND_API.md`(맨 위 2026-10-17 변경 박스), 배포 `deploy/DEPLOY.md`, 분석 `analysis/calibration.py`
 - **남은 일**: PR(feat/backend→main) 머지 확인 / 프론트 api 모드 연결(VITE_DATA_MODE=api, VITE_API_BASE) / CORS_ORIGINS 를 팀 Vercel 주소로 제한 / 기상청 키 재발급 / ASOS 로 사고 시각 복원 후 시간 단위 재검증 / 프론트에 weather_alerts 표시 요청 / 백엔드 단위 테스트

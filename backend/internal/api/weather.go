@@ -27,6 +27,9 @@ func atOf(c *gin.Context) (at time.Time, given, ok bool) {
 	return time.Time{}, false, false
 }
 
+// weatherFallbackHours 는 요청 시각 관측이 없을 때 거슬러 올라갈 최대 시간(정시 관측 수집 지연 대비).
+const weatherFallbackHours = 2
+
 // weatherFor 는 at 시각의 지점별 판별 결과를 SQL 에 넘길 JSON(지점번호 → 결과)과 응답용 요약으로 만든다.
 // ?weather=off 이거나 규칙·관측을 못 읽으면 빈 맵(가산 0)을 쓴다.
 func (h *Handler) weatherFor(c *gin.Context, at time.Time) (byStn []byte, info gin.H, err error) {
@@ -38,9 +41,20 @@ func (h *Handler) weatherFor(c *gin.Context, at time.Time) (byStn []byte, info g
 	if err != nil {
 		return nil, nil, err
 	}
-	snap, err := weather.EvaluateAt(c, h.DB, rules, at)
-	if err != nil {
-		return nil, nil, err
+	// AWS 정시 관측은 정시 몇 분 뒤에 들어온다. 그 시각 관측이 아직 없으면 최근 weatherFallbackHours 안의 가장 최신 시각을 쓴다.
+	var snap *weather.Snapshot
+	for back := 0; back <= weatherFallbackHours; back++ {
+		if snap, err = weather.EvaluateAt(c, h.DB, rules, at.Add(-time.Duration(back)*time.Hour)); err != nil {
+			return nil, nil, err
+		}
+		if snap.Observed > 0 {
+			break
+		}
+	}
+	info["observed_at"] = nil
+	if snap.Observed > 0 {
+		info["observed_at"] = snap.At.Format("2006-01-02T15:04")
+		info["fallback_hours"] = int(at.Sub(snap.At) / time.Hour)
 	}
 	m := make(map[string]weather.StationResult, len(snap.Stations))
 	alerted := 0
