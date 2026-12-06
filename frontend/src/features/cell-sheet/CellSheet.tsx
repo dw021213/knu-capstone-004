@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CellScore, DataSource, PoiType, Scores } from '../../data/types';
 import { placeAt, placeLabel } from '../../entities/place/emd';
 import { countNearby, nearest } from '../../entities/poi/nearby';
-import { buildReason } from '../../entities/risk/reason';
+import { buildReason, V4_MODEL_SOURCE } from '../../entities/risk/reason';
 import { formatDistance } from '../../shared/geo/distance';
 import { cellCenter } from '../../shared/geo/h3';
 import { focusRingSource } from '../../shared/a11y/inputModality';
@@ -127,7 +127,7 @@ export function CellSheet({
   ];
   const finalModel = mode === 'api' && cell?.safetyScore !== undefined;
   const sources = finalModel
-    ? ['교통·넘어짐 v4 모델', '기상청 AWS 관측', 'OSRM 도로 주행시간']
+    ? [V4_MODEL_SOURCE, '기상청 AWS 관측', 'OSRM 도로 주행시간']
     : reason
       ? reason.sources
       : seaSources;
