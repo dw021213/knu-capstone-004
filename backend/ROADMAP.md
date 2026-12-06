@@ -354,6 +354,60 @@ go run ./cmd/server           # http://localhost:8080 (지도), /api/*
   API: `safety_score`·`safety_detail`·`safety_cut` 항상 포함, `?safety=on` 일 때만 최종 = max(0, 모델+기상 − 0.1×지수). 기본 off → 기존 값·프론트 영향 없음.
   119 추정 주행시간 검증: 2021 전체 구급출동 현장거리(실제 이동거리) 중앙값과 순위상관 0.54 (추정 0~7분 셀 3.4km, 7~14분 5.5km, 14분+ 9.1km).
   주의: on 이면 5등급 225→25셀 (위험 상위 셀이 대부분 시설 많은 시내라 0.1 감산으로 대부분 4등급으로 내려감) → alpha 는 결정 필요.
+- 2026-11-08: **넘어짐·추락 모델 연결** (모델 전달본 `종프/jeju-risk-backend-v1`, `fall_env52_d6_t200_seed42_v1`, 전체 3,651셀, 입도객·공휴일로 날짜마다 바뀜).
+  `migrations/013_fall_risk.sql`(fall_run·fall_score, 예측 날짜별) — 서버 기동 시에도 IF NOT EXISTS 로 실행(embed)해 운영 DB 에 자동 생성.
+  `etl fall <output/fall.json>`: schema·3,651행·고유 h3·격자 일치·display_eligible↔백분위 검사, 같은 날짜 교체.
+  API: `/api/grid` fall_score·fall_percentile·fall_level + 최상위 fall{prediction_date, stale, data_quality}, `/api/cells` fall, meta fall. at 날짜(KST) 예측, 없으면 직전 + stale.
+  교통사고 risk_* 와 섞지 않음(전달본 안내: 두 모델 평균 금지) — 확인: base_percentile 2,249셀 변화 0. 적재한 예측은 2026-11-04 하루(partial_arrivals: 10-28 입도객 합계 불일치).
+  남은 일: 매일 예측(Python 3.11 + CatBoost 서버 설치, 입도객 CSV 수동 수급 — 로그인 필요) / 운영 DB 에 적재 / 프론트 지도 층.
+  같은 전달본의 교통 모델은 10-13 깊이6(우도·추자 포함)과 값이 같음(최대 차 5e-13) → 운영 깊이8 과 순위상관 0.954, 5등급 225 중 187 겹침. 모델 담당 확인 전까지 깊이8 유지.
+- 2026-11-08: **시설 가산 기준 비교** — 확인용 지도에 "시설 가산 비교 (실험)" 모드(web/index.html, 브라우저 계산, API 응답 변화 없음).
+  모델(교통/넘어짐)·방향(멀수록/가까울수록)·α·등급(재순위/점수 그대로)·시설별 만점/0점 기준을 바꾸면 등급 변화 지도·등급별 셀 수·5등급 유지율 표시.
+  분석(2021 구급출동 셀별 건수, 넘어짐 = 질병외·교통 제외·낙상/추락·도로/집/자연지역 근사): 멀수록 가산은 포착@20 을 조금 낮춤
+  (α0.1 교통 65.9→65.6%, 넘어짐 83.4→82.4%) → "사고가 잘 난다"가 아니라 "도움이 늦다"로 설명해야 함. 시설별 기준을 바꿔도 포착률 차이 0.4%p 이내.
+  근거 있는 기준은 119 7분(현장 도착, 편도)·응급실 30분(취약지)뿐. 경찰서는 셀 77% 가 3km 밖이라 변별력 낮음, CCTV 는 셀 57% 가 0개.
+
+- 2026-11-09: **119·응급실 등 주행시간을 실제 도로 기준(OSRM)으로 교체.** 직선×1.3÷40km/h 근사 → OSM 제주 도로망(Geofabrik 2026-11, car 프로필, 막힘 없는 상태).
+  OSRM 은 로컬에서만(`scripts/osrm-jeju.sh`, Docker v5.27.1 MLD) → `etl drive-time` 이 셀 중심 3,651 → 시설(119·응급실·경찰서·편의점) table API 로 최단시간 시설을 골라
+  `data/processed/drive_time_osrm.csv`(레포, 공공자료 파생) 작성 → `etl drive-apply` 가 cell_facility_stat 에 반영(`stats` 끝에서도 자동, 운영은 `docker compose exec server etl drive-apply`).
+  migration 014(서버 기동 시 실행): nearest_road_m·nearest_snap_m·nearest_name·drive_source(osrm|straight). `/api/cells` facilities 에 같은 필드, 지도 팝업에 "OO119 · 도로 x km".
+  규칙: 셀 중심→도로 300m 까지는 0, 넘는 만큼 걷기 4km/h 추가(시설 쪽 snap 제외). snap 3km 초과 = 도로로 닿지 않음 → 직선 근사 유지:
+  153셀(추자도 89 — 본섬 도로망과 안 이어져 OSRM 이 51km 떨어진 본섬 도로에 붙임, 한라산 고지대 55, 가파·마라 등 9). 우도·가파도는 OSM 여객선 항로 시간 포함(대기 제외).
+  516로는 정상 경로이나 한라산 구간이 30~40km/h 라 제주시청→서귀포는 번영로·남조로(49.5km 55분)가 516로(38.8km 57분)보다 빠르게 나옴.
+  결과: 119 7분 이내 셀 31.3→29.0%, 14분 이상 33.6→36.1%, 응급실 30분 이상 52.4→44.3%(직선 근사가 시외 국도 속도를 과소평가). 119 직선 근사와 상관 0.69.
+  가산 영향(119·응급실만, 멀수록, 재순위): 포착@20 교통 α0.1 65.5→65.8%, 넘어짐 82.0→82.2% — 결론 그대로. 2021 구급 원자료는 삭제돼 있어 현장거리 재검증은 못 함.
+  운영 반영 완료(2026-11-09, 서버 feat/backend e24e981 + drive-apply, 3,498셀 osrm). 남은 일: 시설 목록 바뀌면 drive-time 다시(drive-apply 가 이름 불일치 시 경고하고 그 유형은 직선 유지).
+
+- 2026-11-09: **안전시설 지수에서 CCTV 제외 (safety_rules_v2, 4종 각 0.25).** 최신 CCTV(LOCALDATA 지역별 다운로드, 제주 1,043행·5,324대, 기준일 2025-05/11)를 받아 보니
+  제주도 본청 0행·제주시는 교통단속 362행뿐(서귀포만 상세) — 2020 표준데이터(기관별 500행 절단)와 둘 다 지역별 누락이 커서 기준에서 뺌. CCTV 마커는 유지, 원본은 레포·DB 에 넣지 않음.
+  4종 도로 기준 α0.1 재순위 포착@20: 교통 65.4%, 넘어짐 82.0% (5종 직선 65.6/82.4). 권장 그대로 119·응급실만 α0.05(65.9/82.4, 등급 변화 약 5%). 비교 페이지 `종프/시설가산_기준비교_CCTV제외.html`.
+
+- 2026-11-15: **넘어짐·추락의 기상 배율** (`analysis/weather_rate_ratio.py` 그대로, 넘어짐 = 질병외·교통 제외·낙상/추락·집/도로/도로외교통지역/바다·강·산·논밭, 2021 3,275건 / 2020+2021 6,256건).
+  2021: 호우 경보급 ×0.96(0.30~3.12), 주의보급 ×1.09 등 **유의한 항목 없음**. 2020+2021: 건조 주의보급 ×1.32(1.00~1.72)만 경계선, 경보급은 ×0.48 로 방향 반대 → 근거 없음.
+  **정정(같은 날)**: 특보 기준 밖의 세부 조건을 보니 **최저기온 0℃ 이하 ×1.30(1.12~1.50), −2℃ 이하 ×1.78(1.45~2.17)** — 2020·2021 각각 유의, 추울수록 커짐(결빙). 교통은 ×1.02.
+  넘어짐 모델 환산값(2021 셀별 넘어짐 건수 ~ 넘어짐 백분위/100, quasi-Poisson): b = 9.886 (9.00~10.78), 점수 0.1당 ×2.69. 같은 방법으로 교통 4.880 (기존 4.893 재현).
+  → 결빙 가산 후보: 0℃ 이하 ln1.30/9.886 = +0.027, −2℃ 이하 ln1.78/9.886 = +0.058. 넘어짐 백분위는 2026-11-04 예측 1일치(공간 순위 대용), 2021 은 모델 선택에 쓴 해라 b 과대 가능(→ 가산 과소, 보수적).
+  아래 '가산 0' 은 특보 수준 기준에 한한 결론.
+  → (특보 수준) 넘어짐 기상 가산 0. 같은 방법으로 교통 2021 호우 경보급 ×2.52(1.47~4.30) 재현(v4 단순 비교 ×2.11). 두 모델을 건수 비중(교통 0.56·넘어짐 0.44)으로 합치면 종합 기상 가산 = 0.56 × 0.15 ≈ 0.08.
+- 2026-11-17: **2011~2015 추가 (7년)**. 구급출동 2015 파일(실제 2011~2015, 좌표 99.8%) + API허브 AWS 2011~2015(일일 호출 한도로 39,701/43,800시간, 2013·2015 일부 빠짐 — 12시간 미만 관측일 제외).
+  넘어짐 장소 분류가 달라 가정·주택가·일반도로·강바다·산·논.밭으로 맞춤(2011~15 교통 26,252 / 넘어짐 9,626건). 2020 호우일은 태풍(강풍 동반)으로 사고 0.6배, 2021 증가는 9/14·9/17 이틀(16건 중 14건).
+  7년 합산(MH 지점×월): 호우 경보급 교통 ×0.95(0.79~1.15) → **근거 없음**. 결빙: 0℃ 이하 교통 ×1.12(1.05~1.20)·넘어짐 ×1.33(1.21~1.46), −2℃ 이하 교통 ×1.35(1.22~1.49)·넘어짐 ×1.58(1.38~1.81).
+  환산 후보: 교통 0℃ +0.02, −2℃ +0.06 / 넘어짐 0℃ +0.03, −2℃ +0.05. 하루 80mm 이상 비도 교통 ×0.90. 2011~15 폭염 경보급 교통 ×2.61(12지점일) — 표본 작음. 규칙은 아직 안 바꿈.
+  구급출동 zip 은 실제로 2011~2021 전부(2015 파일 = 2011~15, 2020 파일 = 2016~20). 2016~2019 AWS 는 API허브 한도 후 로컬 IP 접속 불가로 못 받음(서버에선 접속됨).
+- 2026-11-17: **ML 전달본 v4 연동** (`종프/jeju-risk-backend-v4`, model_id `traffic_legacy_fall_refit_additive_20261117_v4`).
+  교통 3모델 기존 보정 + 넘어짐 2020 재보정 → 셀·일 출동 1건 이상 확률, 종합 = 교통 + 넘어짐(0~2 지수, 확률 아님). Python 3.11 은 v4 Dockerfile 로 실행,
+  verify_package·verify_additive PASS, 2026-11-04 데모가 동봉 결과와 차이 0. 확률 합: 교통 10.7·넘어짐 5.3 셀/일.
+  `migrations/015_risk_v4.sql`(risk_v4_run·risk_v4_score, 서버 기동 시 실행), `etl risk-v4 <risks.json>`(스키마 4·3,651행·합산식·scope 검사),
+  API `/api/grid` `p_traffic·p_fall·p_combined(·_base)·p_scope·p_weather_rr·p_fall_quality` + 최상위 `v4`, `/api/cells` `v4`, meta `v4`. 기존 risk_*·fall_* 그대로.
+  기상: 확률이라 환산 상수 불필요 → q′ = 1 − (1 − q)^배율. weather_rules **v5**: 지표 `temp_min_24h`, 규칙 `freeze`(≤0 주의보급·≤−2 경보급, 기존 가산 0),
+  규칙별 `rate_ratio`(결빙 교통 1.12/1.35·넘어짐 1.33/1.58, 호우 1). 기존 지도 호우 +0.15 는 그대로(바꿀지 미결정). `etl weather-test freeze` 추가.
+  남은 일: 등급·색 경계 미정 / 운영 반영(risks.json 업로드 → etl risk-v4) / 매일 예측은 입도객 CSV(로그인 필요) → run_daily.sh → etl risk-v4.
+- 2026-11-18: **운영 반영** — feat/backend 6238565 push, 서버 SSH 로 pull + `up -d --build server`. meta/grid 에 weather_rules_v5(결빙 규칙·rate_ratio) 확인, 기존 지도 가산은 그대로(호우 +0.15, 결빙 0). v4 는 risk_v4_run 비어 있어 `v4.status=none`(risks.json 업로드 + `etl risk-v4` 전).
+- 2026-11-18: **v4 등급 고정 경계** (`config/v4_levels.json`, `v4_level()` 016, `analysis/v4_levels_reference.py`). 2013-01-30~2026-11-04 전체 5,027일 v4 예측(공간 입력 2026 고정, 공휴일 python-holidays) 분포 10·30·70·90 백분위. 2011~2012 는 입도객 자료 없어 제외. 2026만으로 낸 경계와 거의 같음(종합 c90 0.01329 vs 0.01346). 연도별 최상위 등급 비율 9.7~10.7% — 날짜 차이는 작고 결빙 배율이 등급을 크게 움직임. 교통은 날짜 무관.
+- 2026-11-18: **v4 골든아워(119+응급실) 반영** `p_*_gh` (v4_levels_v2). T = 119 편도 + 응급실 편도(cell_facility_stat), 배율 1.04^((clamp(T,4,60)−4)/10) ×1.00~1.25 (Gauss 2019). 기상 배율과 곱해 q′ = 1−(1−q)^(기상×골든아워). 순수 확률 p_* 와 별도 필드, 등급 경계도 참조 분포×배율로 따로(*_gh). 11-04 종합 등급 변화 116셀(오름 66·내림 50). 확인용 지도 v4 모드에 '골든아워' 체크.
+- 2026-11-23: **v4 등급 → 행안부 안전등급 비율 10/25/30/25/10** (「안전지수 운영 및 활용 지침」 제8조, v4_levels_v3) — 경계 10·35·65·90 백분위, 이름 1 매우 안전 … 5 매우 위험. **안전 점수 `p_*_safety`** = 100 − 참조 분포 백분위(quantiles 101개, `v4_pct()`). grid properties 가 함수 인자 100개 제한에 걸려 v4 필드를 별도 jsonb_build_object 로 합침. 참조 재계산: `analysis/v4_levels_reference.py` → `analysis/v4_levels_config.py` (참조 결과·venv 는 `종프/v4_reference`, `jeju-risk-backend-v4/.venv`).
+- 2026-11-23: **좌표별 현재 날씨 `/api/weather/live`** — yoon-0409 `feat/jeju-map-weather`(8600ffd)의 백엔드 부분만 가져옴(프론트는 그 브랜치에 그대로). 공공데이터포털 초단기실황(+초단기예보 대체), 키 `KMA_SERVICE_KEY` 를 API허브 키와 분리. 화면 표시용, 위험도 계산에는 안 씀. 로그에서 쿼리(좌표) 제외.
+- 2026-12-06: **프론트 수정 없이 v4 반영** — Vercel 프론트는 `/api/grid` 의 `risk_percentile` 만 읽고 10·30·70·90 으로 등급을 매김. 그 필드에 v4 `p_combined_gh` 백분위(`v4_pct`)를 `v4_legacy_scale()`(016, 10/35/65/90 → 10/30/70/90 구간 선형)로 편 값(버림)을 넣어 프론트 등급 = 행안부 `p_combined_gh_level`(로컬 2,249셀 불일치 0). 부분 1,402셀은 null(예전 null 셀과 같음). 예전 값 `risk_percentile_legacy`, 되돌리기 `RISK_PERCENTILE_SOURCE=legacy`. 확인용 지도의 예전 모드는 legacy 값으로 칠함. 한계: v4 예측이 2026-11-04 하루치뿐(stale) → 날짜별로는 결빙 배율만 바뀜.
 
 ## ▶ 현재 상태 요약 (2026-10-19, 이어서 작업할 때 여기부터)
 
@@ -366,14 +420,14 @@ go run ./cmd/server           # http://localhost:8080 (지도), /api/*
 - **운영**: https://jeju-risk.duckdns.org — Vultr 서울 vc2-1c-2gb($10/월) 158.247.200.215, root SSH 키(로컬 `~/.ssh/id_ed25519`, passphrase 있음, 키체인)
   - 서버 코드 `/root/knu-capstone-004`, `backend/deploy/docker-compose.prod.yml`(db+server+caddy), `.env` 서버에만
   - 자동 배포: `.github/workflows/backend-deploy.yml` — **main 에 backend/ 머지 시에만**, 서버 `/root/deploy-backend.sh`(origin/main), 시크릿 DEPLOY_SSH_KEY(로컬 `~/.ssh/jeju_deploy_actions`, 서버에서 스크립트만 실행 가능)
-  - ⚠️ 서버는 지금 feat/backend `7bdd7f6` 상태. **feat/backend→main PR 머지 전에 Run workflow 누르면 옛 main 백엔드로 되돌아감**
+  - ⚠️ 서버는 지금 feat/backend `3251f8f` 상태(2026-11-23 SSH 수동 배포, weather_rules_v5 + v4 행안부 등급 v3·안전 점수·골든아워 + /api/weather/live(.env KMA_SERVICE_KEY, 백업 .env.bak.20261123), risk_v4 2026-11-04 1일분 적재 — 새 날짜는 run_daily.sh → scp → `exec server bin/etl risk-v4`, 컨테이너 안 파일은 chmod 644 필요). **feat/backend→main PR 머지 전에 Run workflow 누르면 main(5b0f6cc)으로 되돌아감** — 되돌아가도 DB 의 도로 주행시간은 남지만 fall 테이블·도로 필드·v4 API 는 사라짐
   - 데이터 변경 시: `scripts/db-dump.sh --deploy` → scp → DEPLOY.md 6번. Vultr 크레딧 $250 은 **2026-11-17 만료**
 - **문서**: 프론트용 `docs/FRONTEND_API.md`(맨 위 2026-10-17 변경 박스), 배포 `deploy/DEPLOY.md`, 분석 `analysis/calibration.py`
 - **남은 일**: PR(feat/backend→main) 머지 확인 / 프론트 api 모드 연결(VITE_DATA_MODE=api, VITE_API_BASE) / CORS_ORIGINS 를 팀 Vercel 주소로 제한 / 기상청 키 재발급 / ASOS 로 사고 시각 복원 후 시간 단위 재검증 / 프론트에 weather_alerts 표시 요청 / 백엔드 단위 테스트
 - **발표**: 백엔드 슬라이드 24~28쪽(사용자가 직접 정리). 대본은 2021년 자료만 사용한 것으로 통일, 가산 안 하는 기상 항목은 "API 로 제공(화면 표시는 프론트 연동 때)"로 표현
 
 ## 이후 확장 메모 (1차 이후)
-- 주행시간 정밀화: OSRM(Docker) + Geofabrik south-korea.osm.pbf(약 200MB)에서 제주만 잘라 셀 중심→최근접 119 실제 주행시간 계산. `geo.DriveMinutes` 호출부만 교체
+- ~~주행시간 정밀화: OSRM~~ → 2026-11-09 완료(진행 로그). 남은 정밀화: 시간대별 막힘(OSRM 은 자유 흐름)
 - 시설 추가: `facility.type`만 바꿔 `etl facilities` 재사용 (CSV 스키마 통일: type,name,address,lat,lng)
 - 실시간 수집: `internal/collector/` + `robfig/cron/v3`. 기상청 단기예보는 5km 격자(nx,ny) → `h3_cell`에 nx,ny 매핑 컬럼 추가
 - 모델 연동: 모델이 `risk_score`에 `source='model'`로 INSERT만 하면 API/지도는 그대로 동작

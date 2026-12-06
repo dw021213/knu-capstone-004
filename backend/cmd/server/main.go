@@ -18,6 +18,7 @@ import (
 	"jejurisk/internal/db"
 	"jejurisk/internal/envfile"
 	"jejurisk/internal/weather"
+	"jejurisk/migrations"
 )
 
 func main() {
@@ -28,9 +29,30 @@ func main() {
 	}
 	defer pool.Close()
 
-	r := gin.Default()
-	r.Use(corsMiddleware())
-	(&api.Handler{DB: pool, WeatherRulesPath: "config/weather_rules.json", SafetyRulesPath: "config/safety_rules.json"}).Register(r.Group("/api"))
+	// 넘어짐·추락 테이블 (013). 없으면 만든다 — 이미 있으면 아무것도 바꾸지 않음
+	if _, err := pool.Exec(context.Background(), migrations.FallRisk); err != nil {
+		log.Fatalf("fall 스키마: %v", err)
+	}
+	// 도로 기준 주행시간 열 (014)
+	if _, err := pool.Exec(context.Background(), migrations.DriveTimeOSRM); err != nil {
+		log.Fatalf("drive-time 스키마: %v", err)
+	}
+	// 교통·넘어짐 보정 확률 v4 (015)
+	if _, err := pool.Exec(context.Background(), migrations.RiskV4); err != nil {
+		log.Fatalf("risk v4 스키마: %v", err)
+	}
+	// v4 등급 함수 (016)
+	if _, err := pool.Exec(context.Background(), migrations.V4Levels); err != nil {
+		log.Fatalf("v4 등급 함수: %v", err)
+	}
+
+	r := gin.New()
+	// 위치가 들어 있는 요청의 쿼리는 서버 로그에서 제외한다.
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}), gin.Recovery(), corsMiddleware())
+	apiRoutes := r.Group("/api")
+	(&api.Handler{DB: pool, WeatherRulesPath: "config/weather_rules.json", SafetyRulesPath: "config/safety_rules.json", V4LevelsPath: "config/v4_levels.json"}).Register(apiRoutes)
+	// 지도에서 누른 좌표의 현재 날씨 (공공데이터포털 초단기실황, KMA_SERVICE_KEY). 위험도 계산과는 별개
+	api.NewWeatherClient().Register(apiRoutes)
 	startWeatherPoller(pool)
 	// 확인용 지도 페이지. 코드가 자주 바뀌어서 브라우저가 옛 페이지를 캐시로 쓰지 않게 한다.
 	r.GET("/", func(c *gin.Context) {
