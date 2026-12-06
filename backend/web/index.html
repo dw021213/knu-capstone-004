@@ -102,7 +102,7 @@ const V4_KINDS = { combined: '종합 (교통+넘어짐)', traffic: '교통사고
 const v4Key = () => state.v4kind + (state.v4gh ? '_gh' : '');
 const v4Level = p => p['p_' + v4Key() + '_level'];
 const cellValue = p => state.mode === 'combined'
-  ? (p.risk_percentile == null ? null : p.risk_percentile / 100)
+  ? ((p.risk_percentile_legacy ?? p.risk_percentile) == null ? null : (p.risk_percentile_legacy ?? p.risk_percentile) / 100)
   : state.mode === 'v4' ? (v4Level(p) == null ? null : (v4Level(p) - 0.5) / 5)
   : p.dummy_score;
 

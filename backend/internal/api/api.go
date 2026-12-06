@@ -100,6 +100,7 @@ func (h *Handler) riskMeta(c *gin.Context) {
 			"모델 위험점수는 날짜와 무관한 고정값이고, 시간에 따라 바뀌는 것은 at 시각의 기상 관측 기반 가산뿐이다 (예측 아님)",
 			"유동인구(고립도)는 2026-10-17 제외 (2021 사고 자료에서 '한산할수록 위험' 효과 없음)",
 			"hazard_percentile·hazard_level 은 risk_percentile·risk_level 과 같은 값 (예전 프론트 호환용, 새 코드는 risk_* 사용)",
+			"2026-12-06부터 /api/grid 의 risk_percentile·risk_level·hazard_* 는 v4 종합 위험(p_combined_gh)의 전체 기간 백분위를 예전 눈금(등급 경계 10·30·70·90)으로 편 값이다. 등급 = p_combined_gh_level (행안부 10/25/30/25/10). 교통 없는 부분 셀은 null. 예전 값은 risk_percentile_legacy·risk_level_legacy, 응답 risk.percentile_source 로 구분 (서버 RISK_PERCENTILE_SOURCE=legacy 로 되돌림). risk_score 는 예전 값 그대로",
 		},
 	})
 }
@@ -127,7 +128,7 @@ WITH hz AS (
 ), ` + safetyCTE("$9") + `
 SELECT json_build_object(
   'type', 'FeatureCollection',
-  'risk', json_build_object('version', $5::text, 'legend', $6::text),
+  'risk', json_build_object('version', $5::text, 'legend', $6::text, 'percentile_source', $16::text),
   'weather', $8::jsonb,
   'safety', $10::jsonb,
   'fall', $12::jsonb,
@@ -140,13 +141,16 @@ SELECT json_build_object(
     'properties', jsonb_build_object(
       'h3', c.h3_index,
       'risk_score', round(adj.s::numeric, 4),
-      'risk_percentile', round(adj.pct::numeric, 2),
-      'risk_level', adj.lvl,
+      -- (등급 경계를 넘지 않게 반올림 대신 버림) risk_percentile·risk_level·hazard_*: $16 = 'v4' 이면 v4 종합(기상·골든아워) 백분위를 예전 눈금으로 편 값(rp), 'legacy' 면 예전 값
+      'risk_percentile', trunc(rp.pct::numeric, 2),
+      'risk_level', risk_level(rp.pct),
+      'risk_percentile_legacy', round(adj.pct::numeric, 2),
+      'risk_level_legacy', adj.lvl,
       'base_score', round(hz.score::numeric, 4),
       'base_percentile', round(base.pct::numeric, 2),
       'base_level', risk_level(base.pct),
-      'hazard_percentile', round(adj.pct::numeric, 2),
-      'hazard_level', adj.lvl,
+      'hazard_percentile', trunc(rp.pct::numeric, 2),
+      'hazard_level', risk_level(rp.pct),
       'weather_bonus', CASE WHEN hz.score IS NULL THEN NULL ELSE round(w.bonus::numeric, 3) END,
       'weather_alerts', COALESCE(w.alerts, '[]'::jsonb),
       'weather_stn', cw.stn,
@@ -228,6 +232,12 @@ CROSS JOIN LATERAL (
          CASE WHEN hz.score IS NULL THEN NULL WHEN fin.s = hz.score THEN base.pct ELSE risk_pct('hazard', fin.s) END AS pct
 ) adj0
 CROSS JOIN LATERAL (SELECT adj0.s, adj0.pct, risk_level(adj0.pct) AS lvl) adj
+-- 프론트 호환 risk_percentile. v4 예측이 없는 셀(scope null)은 예전 값, 교통 없는 부분 셀은 null(예전에도 null 인 같은 셀)
+CROSS JOIN LATERAL (
+  SELECT CASE WHEN $16::text <> 'v4' OR p4.scope IS NULL THEN adj.pct
+              WHEN p4.scope = 'traffic_and_fall' THEN v4_legacy_scale(v4_pct(p4.tg + p4.fg, $15::jsonb -> 'q' -> 'combined_gh'))
+         END AS pct
+) rp
 WHERE $1::float8 IS NULL OR c.geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)`
 
 // GET /api/grid?at=2026-10-17T14:00&weather=on&safety=on&bbox=minLng,minLat,maxLng,maxLat
@@ -266,7 +276,7 @@ func (h *Handler) grid(c *gin.Context) {
 	}
 	vInfo["levels_version"] = cuts.Version
 	vinfo, _ := json.Marshal(vInfo)
-	args := []any{nil, nil, nil, nil, Version, riskLegend, string(wx), string(info), string(sp), string(sinfo), fd, string(finfo), vd, string(vinfo), cuts.JSON}
+	args := []any{nil, nil, nil, nil, Version, riskLegend, string(wx), string(info), string(sp), string(sinfo), fd, string(finfo), vd, string(vinfo), cuts.JSON, riskPercentileSource()}
 	if s := c.Query("bbox"); s != "" {
 		parts := strings.Split(s, ",")
 		if len(parts) != 4 {

@@ -17,3 +17,14 @@ CREATE OR REPLACE FUNCTION v4_pct(p_val DOUBLE PRECISION, p_q JSONB) RETURNS DOU
           WHERE p_val >= lo AND p_val < hi ORDER BY i DESC LIMIT 1)
   END
 $$ LANGUAGE sql IMMUTABLE;
+
+-- v4 백분위(행안부 경계 10·35·65·90) → 예전 risk_percentile 눈금(경계 10·30·70·90: risk_level, 프론트 levelFromPercentile).
+-- 구간마다 선형으로 펴서, 예전 눈금으로 등급을 매겨도 행안부 등급(p_*_level)과 같게 만든다. 0→0, 10→10, 35→30, 65→70, 90→90, 100→100.
+CREATE OR REPLACE FUNCTION v4_legacy_scale(p DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$
+  SELECT CASE WHEN p IS NULL THEN NULL
+              WHEN p < 10 THEN p
+              WHEN p < 35 THEN 10 + (p - 10) * 20 / 25
+              WHEN p < 65 THEN 30 + (p - 35) * 40 / 30
+              WHEN p < 90 THEN 70 + (p - 65) * 20 / 25
+              ELSE p END
+$$ LANGUAGE sql IMMUTABLE;

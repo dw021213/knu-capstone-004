@@ -8,6 +8,13 @@
 - CORS 허용 (운영에서는 `CORS_ORIGINS` 에 프론트 주소를 넣는다)
 - 좌표는 GeoJSON 표준 **[경도, 위도]**
 
+> **2026-12-06 변경 — `/api/grid` 의 `risk_percentile`·`risk_level`(=`hazard_*`)이 v4 값으로 (프론트 수정 없이 v4 반영)**
+> `risk_percentile` = v4 종합 위험 `p_combined_gh`(교통+넘어짐, 결빙 배율·골든아워 반영)의 전체 기간 백분위를 **예전 눈금**으로 편 값(0→0, 10→10, 35→30, 65→70, 90→90, 100→100).
+> 그래서 예전처럼 10·30·70·90 으로 끊으면 **행안부 등급 `p_combined_gh_level` 과 같다** (1 위험 매우 낮음 = 매우 안전 … 5 매우 높음 = 매우 위험). 등급 경계에 걸리지 않게 소수 둘째 자리 **버림**.
+> 교통 모델 없는 1,402셀은 예전처럼 `null`(데이터 부족). v4 예측이 아예 없으면 예전 값. 응답 `risk.percentile_source` = `v4`|`legacy`.
+> 예전 값은 `risk_percentile_legacy`·`risk_level_legacy`. 서버 `.env` 에 `RISK_PERCENTILE_SOURCE=legacy` 면 예전으로 되돌아간다. `risk_score` 는 예전 값 그대로(쓰지 말 것). `/api/cells` 는 안 바뀜.
+> 안전 점수(0~100, 높을수록 안전)는 `p_combined_gh_safety`. "상위 N%" 문구는 펴진 눈금이라 중간 구간에서 몇 %p 어긋날 수 있다.
+
 > **2026-11-23 추가 — `GET /api/weather/live` 좌표별 현재 날씨 (yoon-0409, 위험도와 별개)**
 > 지도에서 누른 좌표의 기상청 초단기실황(5km 격자). 아래 해당 절 참고. 키는 `KMA_SERVICE_KEY`(공공데이터포털), 위험도 기상(결빙 배율)은 계속 `KMA_APIHUB_KEY` AWS 관측.
 

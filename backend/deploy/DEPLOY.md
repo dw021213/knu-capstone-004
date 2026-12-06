@@ -50,6 +50,7 @@ cp .env.example .env && nano .env
 | `CORS_ORIGINS` | 프론트 주소 (예: `https://<팀 vercel 주소>`), 여러 개면 쉼표 |
 | `KMA_APIHUB_KEY` | 기상청 API허브 키 (위험도용 AWS 관측 수집) |
 | `KMA_SERVICE_KEY` | 공공데이터포털 기상청 단기예보 조회서비스 키 (`/api/weather/live`, 지도에서 누른 좌표의 현재 날씨) |
+| `RISK_PERCENTILE_SOURCE` | `/api/grid` 의 `risk_percentile`(프론트 색): `v4`(기본, 행안부 등급) 또는 `legacy`(예전 교통 백분위). 바꾸면 `up -d server` |
 
 ## 5. 띄우기
 ```bash
