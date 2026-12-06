@@ -6,7 +6,7 @@ import { groupCoords, type CautionGroup } from '../entities/course/caution';
 import { COURSE_KINDS, kindOfId, tabHref } from '../entities/course/kinds';
 import { cautionCount } from '../entities/course/summary';
 import { EMD_QUERY_KEY, fetchEmd, placeAt } from '../entities/place/emd';
-import { MODEL_SOURCE } from '../entities/risk/reason';
+import { MODEL_SOURCE, V4_MODEL_SOURCE } from '../entities/risk/reason';
 import { CautionList } from '../features/course/CautionList';
 import { CourseStatus } from '../features/course/CourseStatus';
 import { LevelScale } from '../features/course/LevelScale';
@@ -173,7 +173,9 @@ export function CourseDetailScreen({ source, state, fallback, actions }: ScreenP
                   {s}
                 </li>
               ))}
-              <li className={styles.chip}>{MODEL_SOURCE}</li>
+              <li className={styles.chip}>
+                {source.mode === 'api' ? V4_MODEL_SOURCE : MODEL_SOURCE}
+              </li>
               {emd.data && <li className={styles.chip}>{EMD_SOURCE}</li>}
             </ul>
           </section>
