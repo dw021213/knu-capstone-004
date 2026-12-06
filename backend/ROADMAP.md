@@ -408,6 +408,7 @@ go run ./cmd/server           # http://localhost:8080 (지도), /api/*
 - 2026-11-23: **v4 등급 → 행안부 안전등급 비율 10/25/30/25/10** (「안전지수 운영 및 활용 지침」 제8조, v4_levels_v3) — 경계 10·35·65·90 백분위, 이름 1 매우 안전 … 5 매우 위험. **안전 점수 `p_*_safety`** = 100 − 참조 분포 백분위(quantiles 101개, `v4_pct()`). grid properties 가 함수 인자 100개 제한에 걸려 v4 필드를 별도 jsonb_build_object 로 합침. 참조 재계산: `analysis/v4_levels_reference.py` → `analysis/v4_levels_config.py` (참조 결과·venv 는 `종프/v4_reference`, `jeju-risk-backend-v4/.venv`).
 - 2026-11-23: **좌표별 현재 날씨 `/api/weather/live`** — yoon-0409 `feat/jeju-map-weather`(8600ffd)의 백엔드 부분만 가져옴(프론트는 그 브랜치에 그대로). 공공데이터포털 초단기실황(+초단기예보 대체), 키 `KMA_SERVICE_KEY` 를 API허브 키와 분리. 화면 표시용, 위험도 계산에는 안 씀. 로그에서 쿼리(좌표) 제외.
 - 2026-12-06: **프론트 수정 없이 v4 반영** — Vercel 프론트는 `/api/grid` 의 `risk_percentile` 만 읽고 10·30·70·90 으로 등급을 매김. 그 필드에 v4 `p_combined_gh` 백분위(`v4_pct`)를 `v4_legacy_scale()`(016, 10/35/65/90 → 10/30/70/90 구간 선형)로 편 값(버림)을 넣어 프론트 등급 = 행안부 `p_combined_gh_level`(로컬 2,249셀 불일치 0). 부분 1,402셀은 null(예전 null 셀과 같음). 예전 값 `risk_percentile_legacy`, 되돌리기 `RISK_PERCENTILE_SOURCE=legacy`. 확인용 지도의 예전 모드는 legacy 값으로 칠함. 한계: v4 예측이 2026-11-04 하루치뿐(stale) → 날짜별로는 결빙 배율만 바뀜.
+- 2026-12-06: **기상 관측 지연 대비** — 프론트가 지금 시각(정시)을 요청하면 AWS 정시 관측이 아직 안 들어와 매시 초반 `no_data`(날씨 미반영)였음. `weatherFor` 가 요청 시각 관측이 없으면 최대 2시간 전까지 거슬러 최신 관측으로 판별, 응답 `weather.observed_at`·`fallback_hours`.
 
 ## ▶ 현재 상태 요약 (2026-10-19, 이어서 작업할 때 여기부터)
 
