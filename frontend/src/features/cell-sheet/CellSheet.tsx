@@ -10,6 +10,8 @@ import { LAYER_DEFS, OSM_COORDS } from '../layers/layerDefs';
 import { LAYER_TYPES } from '../layers/useLayers';
 import type { SheetData } from './useSheetData';
 import styles from './CellSheet.module.css';
+import { FinalSafety } from './FinalSafety';
+import { SAFETY_NAME } from '../../entities/risk/level';
 
 export type SheetTarget = { kind: 'cell'; h3: string } | { kind: 'sea'; lngLat: [number, number] };
 
@@ -123,7 +125,12 @@ export function CellSheet({
     ...(fireReady || erReady ? [OSM_SOURCE] : []),
     ...(data.emd ? [EMD_SOURCE] : []),
   ];
-  const sources = reason ? reason.sources : seaSources;
+  const finalModel = mode === 'api' && cell?.safetyScore !== undefined;
+  const sources = finalModel
+    ? ['교통·넘어짐 v4 모델', '기상청 AWS 관측', 'OSRM 도로 주행시간']
+    : reason
+      ? reason.sources
+      : seaSources;
 
   const fireNear = fireState.status === 'ready' ? nearest(from, fireState.layer) : null;
   const erNear = erReady ? nearest(from, emergency.list) : null;
@@ -176,9 +183,15 @@ export function CellSheet({
               data-level={cell.level ?? 'none'}
               data-testid="sheet-badge"
             >
-              {reason.headline}
+              {finalModel
+                ? cell.level
+                  ? `${cell.level} · ${SAFETY_NAME[cell.level]}`
+                  : '데이터 부족'
+                : reason.headline}
             </span>
-            {cell.level === null && <span className={styles.badgeNote}>도로 자료 미확인</span>}
+            {!finalModel && cell.level === null && (
+              <span className={styles.badgeNote}>도로 자료 미확인</span>
+            )}
           </p>
         ) : (
           heading
@@ -200,7 +213,8 @@ export function CellSheet({
         <p className={styles.basis}>가까운 지역: {placeLabel({ ...place, inside: true })}</p>
       )}
 
-      {reason && (
+      {finalModel && cell && <FinalSafety cell={cell} />}
+      {reason && !finalModel && (
         <>
           <p className={styles.basis} data-testid="sheet-basis">
             {basisText(mode, weather, dateLabel)}

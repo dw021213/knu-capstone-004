@@ -24,7 +24,7 @@ describe('범례 기준 문구', () => {
   it('api 모드는 기상 가산이 들어간 값이라 날짜와 무관하다고 적지 않는다', () => {
     stubWidth(true);
     render(<Legend mode="api" />);
-    expect(screen.getByText('교통사고 도로 모델 · 기상 가산 반영')).toBeInTheDocument();
+    expect(screen.getByText('교통·넘어짐 v4 모델 · 기상·응급 대응 반영')).toBeInTheDocument();
     expect(screen.queryByText(/날짜와 무관/)).toBeNull();
   });
 });

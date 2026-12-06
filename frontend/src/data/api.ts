@@ -1,4 +1,4 @@
-import { createSnapshotSource, fetchScoresFile, toCellScore } from './snapshot';
+import { createSnapshotSource } from './snapshot';
 import type {
   CellScore,
   DataSource,
@@ -11,19 +11,35 @@ import type {
   Scores,
 } from './types';
 
-// 백엔드 응답에서 읽는 필드만 적는다(traffic_weather_v1, backend/docs/FRONTEND_API.md).
-// 색은 risk_percentile(교통 모델 백분위 + at 시각의 기상 가산)로 칠한다. 가산 전 값은 base_percentile 이고,
-// weather.status 가 no_data 면 가산이 0이다. snapshot 모드의 백분위는 기상을 반영하지 않은 날짜 무관 공간 점수라
-// 두 모드 값이 다를 수 있다.
+// 최종 v4: 서버의 고정 경계 등급과 안전점수를 사용한다. legacy risk_*와 섞지 않는다.
 interface GridProperties {
   h3: string;
-  risk_percentile?: number | null;
   road_source?: string | null;
+  p_combined_gh_safety?: number | null;
+  p_combined_gh_level?: number | null;
+  p_traffic_gh_level?: number | null;
+  p_fall_gh_level?: number | null;
+  p_gh_minutes?: number | null;
+  p_scope?: string;
 }
-
 interface GridResponse {
   weather?: { status?: 'ok' | 'no_data' | 'off' };
+  v4?: {
+    status?: string;
+    prediction_date?: string;
+    requested_date?: string;
+    stale?: boolean;
+    data_quality?: string;
+    model_id?: string;
+  };
   features: { properties: GridProperties }[];
+}
+const validScore = (x: unknown): x is number =>
+  typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 100;
+function grade(x: unknown): CellScore['level'] {
+  return typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= 5
+    ? (x as CellScore['level'])
+    : null;
 }
 
 interface FacilitiesResponse {
@@ -92,18 +108,42 @@ export function createApiSource(apiBase = '', snapshotBase = ''): DataSource {
     async getScores(opts?: { at?: string }): Promise<Scores> {
       const params = new URLSearchParams({ weather: 'on' });
       if (opts?.at) params.set('at', opts.at);
-      const [grid, file] = await Promise.all([
-        getJson<GridResponse>(`${apiBase}/api/grid?${params}`),
-        fetchScoresFile(snapshotBase).catch(() => null),
-      ]);
+      const grid = await getJson<GridResponse>(`${apiBase}/api/grid?${params}`);
+
       const cells = new Map<string, CellScore>();
       for (const { properties: p } of grid.features) {
         const roadSource = ROAD[p.road_source ?? ''] ?? 'none';
-        cells.set(p.h3, toCellScore(p.h3, p.risk_percentile ?? null, roadSource));
+        const score = validScore(p.p_combined_gh_safety) ? p.p_combined_gh_safety : null;
+        const level = grade(p.p_combined_gh_level);
+        const available = score !== null && level !== null;
+        cells.set(p.h3, {
+          h3: p.h3,
+          roadSource,
+          safetyScore: available ? score : null,
+          // 기존 소비자의 위험 방향 백분위. 등급 재계산에는 사용하지 않는다.
+          percentile: available ? Number((100 - score).toFixed(6)) : null,
+          level: available ? level : null,
+          status: available ? 'ok' : 'no_data',
+          partial: p.p_scope === 'fall_only_partial',
+          trafficLevel: grade(p.p_traffic_gh_level),
+          fallLevel: grade(p.p_fall_gh_level),
+          emergencyMinutes:
+            typeof p.p_gh_minutes === 'number' &&
+            Number.isFinite(p.p_gh_minutes) &&
+            p.p_gh_minutes >= 0
+              ? p.p_gh_minutes
+              : null,
+        });
       }
       return {
         // 백엔드 risk.version(traffic_weather_v1)은 데이터 버전이 아니라서 쓰지 않는다
-        datasetId: file?.datasetId ?? '',
+        datasetId: grid.v4?.model_id ?? '',
+        prediction: {
+          date: grid.v4?.prediction_date,
+          requestedDate: grid.v4?.requested_date,
+          stale: grid.v4?.stale === true,
+          quality: grid.v4?.data_quality,
+        },
         cells,
         weather: WEATHER[grid.weather?.status ?? 'no_data'] ?? 'no_data',
       };

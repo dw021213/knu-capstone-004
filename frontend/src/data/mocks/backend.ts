@@ -48,6 +48,13 @@ const ROAD_SOURCE: Record<0 | 1 | 2, string> = {
 function gridProperties([h3, p, code]: (typeof FIXTURE_CELLS)[number]) {
   const base = {
     h3,
+    p_combined_gh_safety: p === null ? null : 100 - p,
+    p_combined_gh_level:
+      p === null ? null : p >= 90 ? 5 : p >= 65 ? 4 : p >= 35 ? 3 : p >= 10 ? 2 : 1,
+    p_scope: code === 0 ? 'fall_only_partial' : 'traffic_and_fall',
+    p_traffic_gh_level: null,
+    p_fall_gh_level: null,
+    p_gh_minutes: null,
     risk_score: p === null ? null : p / 100,
     risk_percentile: p,
     risk_level: hazardLevel(p),
@@ -68,7 +75,9 @@ export function gridJsonWithBonus() {
   for (const f of grid.features) {
     if (f.properties.h3 === BONUS_CELL) {
       Object.assign(f.properties, {
-        risk_percentile: BONUS_PERCENTILE,
+        p_combined_gh_safety: 55,
+        p_combined_gh_level: 3,
+        risk_percentile: 99,
         risk_level: hazardLevel(BONUS_PERCENTILE),
         weather_bonus: 0.15,
       });
@@ -82,6 +91,7 @@ export type WeatherStatus = 'ok' | 'no_data' | 'off';
 export function gridJson(weatherStatus: WeatherStatus = 'ok') {
   return {
     type: 'FeatureCollection',
+    v4: { status: 'ok', model_id: 'v4-test', prediction_date: '2026-11-04', stale: true },
     risk: { version: 'traffic_weather_v1', legend: '제주 상대 위험 순위 (도로 격자 기준)' },
     weather: { on: weatherStatus !== 'off', status: weatherStatus },
     features: FIXTURE_CELLS.map((cell) => ({

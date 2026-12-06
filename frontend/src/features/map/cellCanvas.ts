@@ -17,6 +17,7 @@ import { lngLatToScreen, viewProjection, type View } from './view';
 export interface PreparedCell {
   h3: string;
   level: Level | null;
+  partial?: boolean;
   polygon: GeoJSON.Polygon;
   /** 기준 줌(z9) 월드 픽셀 경계 상자 [x0, y0, x1, y1] (화면 밖 셀 건너뛰기용) */
   box: [number, number, number, number];
@@ -37,7 +38,7 @@ export function prepareCells(cells: Iterable<CellScore>): PreparedCell[] {
       box[2] = Math.max(box[2], x);
       box[3] = Math.max(box[3], y);
     }
-    out.push({ h3: c.h3, level: c.level, polygon, box });
+    out.push({ h3: c.h3, level: c.level, partial: c.partial, polygon, box });
   }
   return out;
 }
@@ -153,6 +154,17 @@ export function drawCells(
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  if (hatch) {
+    const partial = visible.filter((c) => c.partial);
+    if (partial.length) {
+      ctx.beginPath();
+      for (const c of partial) path(c.polygon);
+      ctx.fillStyle = hatch;
+      ctx.globalAlpha = 0.45;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
 
   ctx.beginPath();
   for (const c of visible) path(c.polygon);
