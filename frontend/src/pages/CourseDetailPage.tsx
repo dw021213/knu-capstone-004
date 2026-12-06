@@ -111,7 +111,7 @@ export function CourseDetailScreen({ source, state, fallback, actions }: ScreenP
             data-testid="course-sheet"
           >
             <div className={styles.dateRow}>
-              <DayToggle mode={source.mode} source={source} />
+              <DayToggle mode={source.mode} />
             </div>
             {notice && (
               <div className={styles.notice} data-testid="course-notice">

@@ -3,11 +3,9 @@ import { LEVEL_NAME, SAFETY_NAME, type Level } from '../../entities/risk/level';
 import type { DataSource, Scores } from '../../data/types';
 import { dotDate, kstNow } from '../date/kst';
 import { isWide } from '../../app/useBreakpoint';
-import { PredictionNotice } from './PredictionNotice';
 import styles from './Legend.module.css';
 
 const LEVELS_UP: Level[] = [1, 2, 3, 4, 5];
-const LEVELS_DOWN: Level[] = [5, 4, 3, 2, 1];
 
 // snapshot 값은 기상 미반영 공간 점수, api 값은 백엔드 기상 가산이 들어간 값(docs/DATA_SOURCES.md)
 const BASIS: Record<DataSource['mode'], string> = {
@@ -33,7 +31,6 @@ function basisTime(generatedAt: string | undefined): string | null {
 
 interface LegendProps {
   mode: DataSource['mode'];
-  prediction?: Scores['prediction'];
   /** snapshot 점수 파일의 생성 시각(ISO). api 모드는 at 시각 기준이라 적지 않는다 */
   generatedAt?: string;
   /** 점수를 받는 동안: 눌러도 펼치지 않는다 */
@@ -42,7 +39,7 @@ interface LegendProps {
   weather?: Scores['weather'];
 }
 
-export function Legend({ mode, generatedAt, disabled = false, weather, prediction }: LegendProps) {
+export function Legend({ mode, generatedAt, disabled = false, weather }: LegendProps) {
   const [open, setOpen] = useState(isWide);
   const time = mode === 'snapshot' ? basisTime(generatedAt) : null;
   const notice = weatherNotice(mode, weather);
@@ -78,7 +75,7 @@ export function Legend({ mode, generatedAt, disabled = false, weather, predictio
       </button>
       <div id={listId} className={styles.body} hidden={!open}>
         <ul className={styles.rows}>
-          {LEVELS_DOWN.map((lv) => (
+          {LEVELS_UP.map((lv) => (
             <li key={lv} className={styles.row} data-testid="legend-level">
               <span className={styles.swatch} data-level={lv}>
                 {lv}
@@ -103,7 +100,6 @@ export function Legend({ mode, generatedAt, disabled = false, weather, predictio
         {mode === 'api' && <p>안전점수는 높을수록 안전 · 1등급이 가장 안전</p>}
         {time && <p className={styles.time}>{time}</p>}
       </div>
-      <PredictionNotice prediction={prediction} />
       {/* 접혀 있어도 보이게 본문 밖, 범례 맨 아래에 둔다 */}
       {notice && (
         <p className={styles.weather} data-testid="weather-notice">

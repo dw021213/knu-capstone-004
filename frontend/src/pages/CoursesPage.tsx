@@ -187,7 +187,7 @@ export function CoursesPage({ source = dataSource }: { source?: DataSource }) {
             ))}
           </nav>
           <div className={styles.head} data-testid="courses-head">
-            <DayToggle mode={source.mode} source={source} />
+            <DayToggle mode={source.mode} />
             <p className={styles.help}>{info.help}</p>
             {info.create && (
               <Link to={info.create.href} className={styles.create}>

@@ -266,7 +266,6 @@ export function MapPage({ source = dataSource }: { source?: DataSource }) {
           <Legend
             mode={source.mode}
             generatedAt={scores?.generatedAt}
-            prediction={scores?.prediction}
             disabled={loading}
             weather={scores?.weather}
           />
