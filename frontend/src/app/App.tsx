@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { SelectedDateProvider } from '../features/date/SelectedDateProvider';
 import { MapPage } from '../pages/MapPage';
 import { usePageTitle } from '../shared/page/usePageTitle';
+import { HistoryTrail } from '../shared/page/historyTrail';
 import styles from './App.module.css';
 
 // 스냅숏 데이터는 배포 사이에 바뀌지 않는다
@@ -42,6 +43,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <SelectedDateProvider>
         <BrowserRouter>
+          <HistoryTrail />
           <div className={styles.app}>
             <Suspense fallback={null}>
               <Routes>
